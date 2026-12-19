@@ -1,16 +1,19 @@
 package com.maddwarf;
 
-import com.google.inject.Provides;
+import java.util.concurrent.ThreadLocalRandom;
 import javax.inject.Inject;
 import lombok.extern.slf4j.Slf4j;
-import net.runelite.api.*;
-import net.runelite.api.events.*;
-import net.runelite.client.config.ConfigManager;
+import net.runelite.api.Client;
+import net.runelite.api.NPC;
+import net.runelite.api.WorldView;
+import net.runelite.api.events.GameTick;
+import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.NpcDespawned;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.NpcID;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
-
-import java.util.List;
 
 @Slf4j
 @PluginDescriptor(
@@ -18,91 +21,91 @@ import java.util.List;
 )
 public class MadDwarfPlugin extends Plugin
 {
+	private static final int[] DWARF_IDS = {
+		NpcID.MACRO_DWARF,
+		NpcID.DWARF_CITY_DRUNKEN_DWARF,
+		NpcID.DWARF_CITY_DRUNKEN_KEBAB,
+		NpcID.FORGET_CUTSCENE_DRUNKEN_DWARF,
+		NpcID.SWAN_DRUNKENDWARF
+	};
+	private static final int INSULT_INTERVAL_TICKS = 8;
+	private static final String[] INSULTS = Insults.getInsults();
+
 	@Inject
 	private Client client;
 
-	private int[] dwarfId = { NpcID.DRUNKEN_DWARF, NpcID.DRUNKEN_DWARF_2408, NpcID.DRUNKEN_DWARF_2409,
-								NpcID.DRUNKEN_DWARF_2429, NpcID.DRUNKEN_DWARF_4305 };
-	public boolean kebabDropped = false;
-	public boolean beerDropped = false;
-	Insults insultsClass = new Insults();
-	String[] insults = insultsClass.getInsults();
+	private boolean insultActive;
 
 	@Override
-	protected void startUp() throws Exception
+	protected void startUp()
 	{
+		insultActive = false;
 		log.info("Mad Dwarf started!");
 	}
 
 	@Override
-	protected void shutDown() throws Exception
+	protected void shutDown()
 	{
+		insultActive = false;
 		log.info("Mad Dwarf stopped!");
 	}
 
 	@Subscribe
-	public void onGameTick (GameTick gameTick)
+	public void onGameTick(GameTick gameTick)
 	{
-		int currentTick = client.getTickCount();
-		if (kebabDropped || beerDropped)
+		if (!insultActive || client.getTickCount() % INSULT_INTERVAL_TICKS != 0)
 		{
-			if (currentTick % 8 == 0)
+			return;
+		}
+
+		WorldView worldView = client.getTopLevelWorldView();
+		if (worldView == null)
+		{
+			return;
+		}
+
+		for (NPC npc : worldView.npcs())
+		{
+			if (isDrunkenDwarf(npc.getId()))
 			{
-				List<NPC> npcList = client.getNpcs();
-				for (NPC npc : npcList)
-				{
-					for (int i = 0; i < dwarfId.length; i++)
-					{
-						if (npc.getId() == dwarfId[i])
-						{
-							npc.setOverheadText(insults[getRandomNumber(0, insults.length)]);
-						}
-					}
-				}
+				npc.setOverheadText(INSULTS[ThreadLocalRandom.current().nextInt(INSULTS.length)]);
 			}
 		}
 	}
 
 	@Subscribe
-	public void onNpcDespawned (NpcDespawned npcDespawned)
+	public void onNpcDespawned(NpcDespawned npcDespawned)
 	{
-		NPC npc = npcDespawned.getNpc();
-		for (int i = 0; i < dwarfId.length; i++)
+		if (isDrunkenDwarf(npcDespawned.getNpc().getId()))
 		{
-			if (npc.getId() == dwarfId[i])
-			{
-				kebabDropped = false;
-				beerDropped = false;
-			}
+			insultActive = false;
 		}
 	}
 
 	@Subscribe
-	public void onMenuOptionClicked (MenuOptionClicked menuOptionClicked)
+	public void onMenuOptionClicked(MenuOptionClicked menuOptionClicked)
 	{
-		MenuAction menuAction = menuOptionClicked.getMenuAction();
-		int itemId = menuOptionClicked.getItemId();
-		MenuEntry clickedMenuEntry = menuOptionClicked.getMenuEntry();
-
-		if (itemId == ItemID.KEBAB)
+		if (isDwarfItemDrop(menuOptionClicked.getItemId(), menuOptionClicked.getMenuOption()))
 		{
-			if (clickedMenuEntry.getOption() == "Drop")
-			{
-				kebabDropped = true;
-			}
-		}
-
-		if (itemId == ItemID.BEER)
-		{
-			if (clickedMenuEntry.getOption() == "Drop")
-			{
-				beerDropped = true;
-			}
+			insultActive = true;
 		}
 	}
 
-	public int getRandomNumber(int min, int max)
+	static boolean isDwarfItemDrop(int itemId, String option)
 	{
-		return (int) ((Math.random() * (max - min)) + min);
+		return (itemId == ItemID.KEBAB || itemId == ItemID.BEER) && "Drop".equals(option);
+	}
+
+	static boolean isDrunkenDwarf(int npcId)
+	{
+		for (int dwarfId : DWARF_IDS)
+		{
+			if (npcId == dwarfId)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 }
